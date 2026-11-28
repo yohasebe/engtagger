@@ -40,6 +40,10 @@ class EngTagger
     # Classic EngTagger tag -> PTB tag, for the renamed categories.
     PTB_TAGS = RENAMED_TAGS.each_with_object({}) { |(ptb, classic), h| h[classic] ||= ptb }.freeze
 
+    # A token that ends a sentence, and the closing marks that stay with it.
+    SENTENCE_END = /\A(?:\.|[!?]+)\z/
+    CLOSING_MARKS = [")", "]", "}", "”", "’", "''", '"'].freeze
+
     # Features that read the words and tags around a token.
     LEFT_CONTEXT = /\A(?:i first\z|i-1 (?:word|suffix) |i-2 |i tag\+i-2 )/
     RIGHT_CONTEXT = /\Ai\+/
@@ -53,14 +57,15 @@ class EngTagger
       @tagdict = @model.tagdict
     end
 
-    # Tag a string. Returns [[token, tag], ...] with PTB tags. Text in another
+    # Tag a string. Returns [[token, tag], ...] with PTB tags. The text is
+    # split into sentences, which are tagged one by one. Text in another
     # encoding is converted to UTF-8 first.
     def tag(text)
       tokens = Tokenizer.tokenize(text.encode(Encoding::UTF_8))
-      tokens.zip(tag_tokens(tokens))
+      tokens.zip(sentences(tokens).flat_map { |sentence| tag_tokens(sentence) })
     end
 
-    # Tag an already-tokenized sentence or text. Returns an array of tags.
+    # Tag one already-tokenized sentence. Returns an array of tags.
     def tag_tokens(tokens)
       context = build_context(tokens)
       prev = "-START-"
@@ -68,7 +73,7 @@ class EngTagger
       scores = Array.new(@classes.size, 0)
       tokens.each_index.map do |k|
         word = tokens[k]
-        t = @tagdict[normalize(word)] || predict(features(k, word, context, prev, prev2), scores)
+        t = @tagdict[context[k + 2]] || predict(features(k, word, context, prev, prev2), scores)
         prev2 = prev
         prev = t
         t
@@ -113,6 +118,22 @@ class EngTagger
     end
 
     private
+
+    # Split tokens into sentences after `.`, `!` and `?`. Closing brackets and
+    # quotation marks that follow stay with the sentence they close.
+    def sentences(tokens)
+      result = []
+      start = 0
+      tokens.each_index do |i|
+        next if i < start || !tokens[i].match?(SENTENCE_END)
+
+        i += 1 while CLOSING_MARKS.include?(tokens[i + 1])
+        result << tokens[start..i]
+        start = i + 1
+      end
+      result << tokens[start..] if start < tokens.size
+      result
+    end
 
     def normalize(word)
       if word.include?("-") && word[0] != "-"
@@ -172,9 +193,7 @@ class EngTagger
     # several threads.
     def predict(feats, scores)
       scores.fill(0)
-      feats.each do |feature|
-        @model.each_posting(feature) { |tag_id, weight| scores[tag_id] += weight }
-      end
+      feats.each { |feature| @model.add_scores(feature, scores) }
       best = 0
       best_score = scores[0]
       1.upto(scores.size - 1) do |i|

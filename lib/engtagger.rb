@@ -10,7 +10,7 @@ require_relative "engtagger/perceptron"
 # training data). `add_tags` produces XML-style output in the classic tagset,
 # and the extraction methods (`get_nouns`, `get_noun_phrases`, ...) read that
 # output. Pass `tagset: :ptb` to get standard Penn Treebank tags from
-# `tag_pairs` and `get_readable`.
+# `tag_pairs`, `tag_tokens` and `get_readable`.
 class EngTagger
   #################
   # Class methods #
@@ -137,7 +137,7 @@ class EngTagger
   #        affects only the get_words() and get_nouns() methods.
   # * :tagset
   #    => (Symbol) :legacy (default) emits the classic XML-safe lowercase tags;
-  #        :ptb makes tag_pairs and get_readable emit standard Penn Treebank
+  #        :ptb makes tag_pairs, tag_tokens and get_readable emit standard Penn Treebank
   #        tags (DT, PRP$, ".", ...). add_tags always uses the classic tagset,
   #        which is what keeps its output usable as XML and regex-friendly.
   # * :model
@@ -166,10 +166,14 @@ class EngTagger
     @@mnp = get_max_noun_regex
   end
 
-  # One loaded model shared across instances.
+  @@perceptrons = {}
+  PERCEPTRON_LOCK = Mutex.new
+
+  # One loaded model shared across instances and threads.
   def self.perceptron_for(model_path)
-    @@perceptrons ||= {}
-    @@perceptrons[model_path] ||= Perceptron.new(model: model_path)
+    PERCEPTRON_LOCK.synchronize do
+      @@perceptrons[model_path] ||= Perceptron.new(model: model_path)
+    end
   end
 
   ##################
@@ -184,10 +188,17 @@ class EngTagger
   def tag_pairs(text)
     return [] unless valid_text(text)
 
-    @tagger.tag(text).map do |word, tag|
-      tag = @tagger.legacy_tag(tag) unless @conf[:tagset] == :ptb
-      [word, tag.to_sym]
-    end
+    @tagger.tag(text).map { |word, tag| [word, tag_symbol(tag)] }
+  end
+
+  # Tag one sentence that is already split into tokens.
+  #
+  # @param tokens [Array<String>] the tokens of one sentence
+  # @return [Array<Symbol>] one tag per token
+  #
+  def tag_tokens(tokens)
+    tokens = tokens.map { |token| token.encode(Encoding::UTF_8) }
+    @tagger.tag_tokens(tokens).map { |tag| tag_symbol(tag) }
   end
 
   # Examine the string provided and return it fully tagged in XML style.
@@ -559,6 +570,11 @@ class EngTagger
   ###################
 
   private
+
+  # The tag as the configured tagset spells it.
+  def tag_symbol(ptb_tag)
+    (@conf[:tagset] == :ptb ? ptb_tag : @tagger.legacy_tag(ptb_tag)).to_sym
+  end
 
   def warn_retired_keys(params)
     return unless params

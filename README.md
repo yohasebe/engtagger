@@ -19,6 +19,7 @@ was removed.
 * Part-of-speech tagging with a corpus-trained averaged perceptron
 * PTB/Universal Dependencies-compatible word tokenizer (non-destructive:
   every token is a substring of the input)
+* Each sentence of a text is tagged on its own
 * Noun and noun-phrase extraction from tagged text
 * Classic XML-style tagged output, or standard Penn Treebank tags via
   `tagset: :ptb`
@@ -108,13 +109,26 @@ ptb.get_readable(text)
 ptb.tag_pairs("Alice chased the cat.")
 
 #=> [["Alice", :NNP], ["chased", :VBD], ["the", :DT], ["cat", :NN], [".", :"."]]
+
+# Tag one sentence that you have already split into tokens
+tgr.tag_tokens(["Alice", "chased", "the", "cat", "."])
+
+#=> [:nnp, :vbd, :det, :nn, :pp]
 ```
+
+## Sentences
+
+A text is split into sentences and each sentence is tagged on its own. A
+sentence ends after a period that stands alone or a run of `!` and `?`
+(`!`, `?`, `?!`), together with any closing brackets or quotation marks that
+follow it; abbreviations such as `Dr.`, `...` and line breaks do not end one.
+If you split sentences yourself, pass them one at a time to `tag_tokens`.
 
 ## Options
 
 ```ruby
 EngTagger.new(
-  tagset: :ptb,              # standard tags from tag_pairs and get_readable (default: classic tagset)
+  tagset: :ptb,              # standard tags from tag_pairs, tag_tokens and get_readable (default: classic tagset)
   stem: true,                # stem the words returned by the extraction methods (default: false)
   longest_noun_phrase: 3,    # longest noun phrase to extract, in words (default: 5)
   weight_noun_phrases: true  # multiply the count of a noun phrase by its length in words (default: false)
@@ -123,12 +137,12 @@ EngTagger.new(
 
 ## Tag Set
 
-`add_tags`, `tag_pairs` and `get_readable` use the classic EngTagger tagset by
-default: a modified Penn Treebank tagset in which tags with non-letter
+`add_tags`, `tag_pairs`, `tag_tokens` and `get_readable` use the classic
+EngTagger tagset by default: a modified Penn Treebank tagset in which tags with non-letter
 characters are renamed to work in XML-style markup and regular expressions
 (`DET` for `DT`, `PRPS` for `PRP$`, and named punctuation classes such as `PP`
-for `.`). With `EngTagger.new(tagset: :ptb)`, `tag_pairs` and `get_readable`
-emit standard Penn Treebank tags instead; `add_tags` always uses the classic
+for `.`). With `EngTagger.new(tagset: :ptb)`, `tag_pairs`, `tag_tokens` and
+`get_readable` emit standard Penn Treebank tags instead; `add_tags` always uses the classic
 tagset. The text inside the tags is not escaped.
 
 With `tagset: :ptb`, the extended Penn Treebank tags used by Universal

@@ -6,7 +6,9 @@ A rewrite of the tagging engine. Tagging and tokenization output differ from 0.4
 
 - Replace the HMM tagger with an averaged perceptron and a bundled model trained on UD English-EWT and automatically tagged Wikipedia, Wikinews and Stack Exchange text (see NOTICE).
 - Add a PTB/UD-compatible tokenizer whose tokens are substrings of the input.
-- Add the `tagset: :ptb` option, which makes `tag_pairs` and `get_readable` emit standard Penn Treebank tags.
+- Tag each sentence of a text on its own, splitting after `.`, `!` and `?`.
+- Add `tag_tokens`, which tags one sentence that is already split into tokens.
+- Add the `tagset: :ptb` option, which makes `tag_pairs`, `tag_tokens` and `get_readable` emit standard Penn Treebank tags.
 - Remove the HMM probability tables derived from the Penn Treebank, `install`, `EngTagger.hmm`, `EngTagger.lexicon` and the `DEFAULT_*PATH` constants.
 - Correct the descriptions of several tags; the verbose names from `EngTagger.explain_tag`, `add_tags(text, true)` and `get_readable(text, true)` change accordingly.
 - Keep `assign_tag(prev_tag, word)`, which now tags one word with the bundled model.

@@ -48,6 +48,24 @@ class TestPerceptron < Test::Unit::TestCase
     assert_equal(%w[nn nn], @tagger.tag_tokens(%w[qwertyx zxcvbn]))
   end
 
+  def test_sentences_end_at_final_punctuation_with_its_closing_marks
+    assert_equal([%w[a b .], ["c", "d", "?", ")", '"'], %w[e !?], %w[f]],
+                 @tagger.send(:sentences, ["a", "b", ".", "c", "d", "?", ")", '"', "e", "!?", "f"]))
+    assert_equal([%w[Dr. Smith left ... early .]], @tagger.send(:sentences, %w[Dr. Smith left ... early .]))
+    assert_equal([], @tagger.send(:sentences, []))
+  end
+
+  def test_each_sentence_of_a_text_is_tagged_on_its_own
+    path = File.join(@dir, "first.etm")
+    EngTagger::Model::Builder.new(
+      weights: { "bias" => { "nn" => 1.0 }, "i first" => { "det" => 3.0 } }, tagdict: {}, classes: CLASSES
+    ).write(path)
+    tagger = EngTagger::Perceptron.new(model: path)
+
+    assert_equal(%w[det nn nn det nn], tagger.tag("x y. z w").map(&:last))
+    assert_equal(%w[det nn nn nn nn], tagger.tag_tokens(%w[x y . z w]))
+  end
+
   def test_tag_word_uses_the_previous_tag
     assert_equal("nn", @tagger.tag_word("qwertyx", "det"))
     assert_equal("nnp", @tagger.tag_word("Alice", "det"))

@@ -11,7 +11,7 @@ class EngTagger
   # feature strings -- a feature absent from the model can then never be
   # mistaken for one that is present -- but replaces the per-feature Hashes
   # with one packed buffer of postings, so a loaded model is a single
-  # String => Integer index plus a flat byte string.
+  # String => Integer index, a flat byte string and an array of weights.
   #
   # Weights are quantized to int16 with a fixed scale. Since every weight
   # shares one scale, tag scores can be accumulated as integers and compared
@@ -70,16 +70,35 @@ class EngTagger
     end
 
     # Yield [tag_id, quantized_weight] for each posting of `feature`, or
-    # nothing when the feature is absent. Written as an each-style method so
-    # scoring allocates no intermediate array per lookup.
+    # nothing when the feature is absent.
     def each_posting(feature)
       slot = @index[key_of(feature)]
       return unless slot
 
-      pos = (slot >> 8) * POSTING_SIZE
+      pos = slot >> 8
       (slot & 0xff).times do
-        yield @postings.getbyte(pos), unpack_i16(pos + 1)
-        pos += POSTING_SIZE
+        yield @postings.getbyte(pos * POSTING_SIZE), @weights[pos]
+        pos += 1
+      end
+    end
+
+    # Add the quantized weights of `feature` to `scores`, an array indexed by
+    # tag_id. Does nothing when the feature is absent. Scoring spends nearly
+    # all of its time here, so the loop is written out instead of going
+    # through each_posting.
+    def add_scores(feature, scores)
+      slot = @index[key_of(feature)]
+      return unless slot
+
+      pos = slot >> 8
+      stop = pos + (slot & 0xff)
+      byte = pos * POSTING_SIZE
+      postings = @postings
+      weights = @weights
+      while pos < stop
+        scores[postings.getbyte(byte)] += weights[pos]
+        pos += 1
+        byte += POSTING_SIZE
       end
     end
 
@@ -101,11 +120,6 @@ class EngTagger
     # text arrived in.
     def key_of(feature)
       feature.encoding == Encoding::UTF_8 ? feature : feature.b.force_encoding(Encoding::UTF_8)
-    end
-
-    def unpack_i16(pos)
-      v = @postings.getbyte(pos) | (@postings.getbyte(pos + 1) << 8)
-      v >= 0x8000 ? v - 0x10000 : v
     end
 
     def parse_header(blob)
@@ -158,8 +172,8 @@ class EngTagger
     end
 
     # One String => Integer Hash for the whole model: feature => posting
-    # offset in the high bits, posting count in the low byte. The postings
-    # themselves stay in one packed buffer.
+    # offset in the high bits, posting count in the low byte. Tag ids are read
+    # from the packed buffer; the weights are unpacked once into an array.
     def build_index(blob, pos)
       keys = blob.byteslice(pos, @keys_bytes).force_encoding(Encoding::UTF_8).split(KEY_TERMINATOR)
       counts = blob.byteslice(pos + @keys_bytes, @n_features).unpack("C*")
@@ -173,6 +187,8 @@ class EngTagger
         offset += counts[i]
       end
       raise Error, "model index has duplicate features" unless @index.size == @n_features
+
+      @weights = @postings.unpack("xs<" * @n_postings)
     end
   end
 end

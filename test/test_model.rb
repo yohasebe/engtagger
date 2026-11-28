@@ -106,6 +106,17 @@ class TestModel < Test::Unit::TestCase
     end
   end
 
+  def test_add_scores_adds_the_weights_of_one_feature
+    with_model do |model, _stats, _path|
+      scores = Array.new(CLASSES.size, 10)
+      model.add_scores("bias", scores)
+      model.add_scores("i word alice", scores)
+      model.add_scores("absent", scores)
+      expected = { "jj" => 10 - 128, "nn" => 10 + 256 - 512, "nnp" => 10 + 1600, "vbd" => 10 }
+      assert_equal(expected.values_at(*model.classes), scores)
+    end
+  end
+
   def test_gzipped_file_is_detected
     Dir.mktmpdir do |dir|
       path = File.join(dir, "test.etm.gz")

@@ -1,8 +1,10 @@
 # frozen_string_literal: true
 
 require "stringio"
+require "tmpdir"
 require "test/unit"
 require_relative "../lib/engtagger"
+require_relative "../lib/engtagger/model_builder"
 
 # The public API. Extraction methods operate on tagged strings; tagging
 # methods run the bundled model on the README's examples.
@@ -67,6 +69,41 @@ class TestEngTagger < Test::Unit::TestCase
                  ptb.get_readable("I woke up to the sound of pouring rain."))
     # add_tags stays on the XML-safe classic tagset by design
     assert_equal("<nn>cat</nn>", ptb.add_tags("cat"))
+  end
+
+  def test_tag_tokens_tags_one_tokenized_sentence
+    tokens = %w[Alice chased the cat .]
+    assert_equal(%i[nnp vbd det nn pp], @tagger.tag_tokens(tokens))
+    assert_equal(%i[NNP VBD DT NN .], EngTagger.new(tagset: :ptb).tag_tokens(tokens))
+    assert_equal([], @tagger.tag_tokens([]))
+  end
+
+  # A model that tags the first token of a sentence DT and every other NN.
+  def with_first_token_model
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "first.etm")
+      EngTagger::Model::Builder.new(
+        weights: { "bias" => { "NN" => 1.0 }, "i first" => { "DT" => 3.0 } }, tagdict: {}, classes: %w[DT NN]
+      ).write(path)
+      yield EngTagger.new(model: path)
+    end
+  end
+
+  def test_tag_tokens_takes_the_tokens_as_one_sentence
+    with_first_token_model do |tagger|
+      assert_equal(%i[det nn nn], tagger.tag_tokens(%w[a . b]))
+      assert_equal(%i[det nn det], tagger.tag_pairs("a . b").map(&:last))
+      assert_equal(%i[det], tagger.tag_tokens(["well-known"]))
+    end
+  end
+
+  def test_taggers_created_in_parallel_share_one_model
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "tiny.etm")
+      EngTagger::Model::Builder.new(weights: { "bias" => { "NN" => 1.0 } }, tagdict: {}, classes: %w[NN]).write(path)
+      taggers = Array.new(8) { Thread.new { EngTagger.new(model: path).instance_variable_get(:@tagger) } }.map(&:value)
+      assert_equal(1, taggers.uniq(&:object_id).size)
+    end
   end
 
   def test_assign_tag_tags_one_word_in_the_classic_tagset
