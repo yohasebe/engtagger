@@ -214,7 +214,7 @@ The tagger ships with an averaged-perceptron model
 gem install engtagger
 ```
 
-Pre-release versions are installed with `gem install engtagger --pre`.
+Requires Ruby >= 3.0.
 
 ## Upgrading from 0.4.x
 
